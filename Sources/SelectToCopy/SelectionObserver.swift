@@ -2,14 +2,24 @@ import Cocoa
 import ApplicationServices
 
 class SelectionObserver {
+    static let armCopyModeDefaultsKey = "ArmCopyModeEnabled"
+
     private var observer: AXObserver?
     private var globalMouseUpMonitor: Any?
     private var globalKeyUpMonitor: Any?
+    private var globalFlagsChangedMonitor: Any?
     private var currentPID: pid_t = 0
     private var lastCopiedText: String = ""
     private var lastFallbackAttemptAt: Date = .distantPast
+    private var lastControlArmedAt: Date = .distantPast
     private let fallbackCooldownSeconds: TimeInterval = 0.35
+    private let controlArmWindowSeconds: TimeInterval = 5
     private let fallbackCopyEnabled = UserDefaults.standard.object(forKey: "FallbackCopyEnabled") as? Bool ?? true
+    var armCopyModeEnabled: Bool {
+        didSet {
+            UserDefaults.standard.set(armCopyModeEnabled, forKey: Self.armCopyModeDefaultsKey)
+        }
+    }
     private let fallbackBundleIdentifiers: Set<String> = [
         "net.whatsapp.WhatsApp",
         "com.whatsapp.WhatsApp",
@@ -20,6 +30,7 @@ class SelectionObserver {
         "org.telegram.TelegramDesktop",
         "com.hnc.Discord",
         "com.tinyspeck.slackmacgap",
+        "com.openai.codex",
         "dev.warp.Warp-Stable",
         "dev.warp.Warp"
     ]
@@ -28,6 +39,7 @@ class SelectionObserver {
         "telegram",
         "discord",
         "slack",
+        "codex",
         "warp"
     ]
     private var isPermissionAvailable: Bool {
@@ -35,6 +47,8 @@ class SelectionObserver {
     }
 
     init() {
+        armCopyModeEnabled = UserDefaults.standard.bool(forKey: Self.armCopyModeDefaultsKey)
+
         // Watch for application switches to update the observer
         NSWorkspace.shared.notificationCenter.addObserver(
             self,
@@ -48,12 +62,17 @@ class SelectionObserver {
             setupObserver(for: frontApp.processIdentifier)
         }
 
-        globalMouseUpMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseUp]) { [weak self] _ in
-            self?.captureSelection(trigger: "mouse-up")
+        globalMouseUpMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseUp]) { [weak self] event in
+            self?.captureSelection(trigger: "mouse-up", modifierFlags: event.modifierFlags)
         }
 
         globalKeyUpMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.keyUp]) { [weak self] _ in
-            self?.captureSelection(trigger: "key-up")
+            self?.captureSelection(trigger: "key-up", allowFallbackCopy: false)
+        }
+
+        globalFlagsChangedMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.flagsChanged]) { [weak self] event in
+            guard event.modifierFlags.contains(.control) else { return }
+            self?.lastControlArmedAt = Date()
         }
     }
 
@@ -64,6 +83,9 @@ class SelectionObserver {
         }
         if let globalKeyUpMonitor {
             NSEvent.removeMonitor(globalKeyUpMonitor)
+        }
+        if let globalFlagsChangedMonitor {
+            NSEvent.removeMonitor(globalFlagsChangedMonitor)
         }
         removeCurrentObserver()
     }
@@ -151,7 +173,13 @@ class SelectionObserver {
         captureSelection(trigger: "ax-selection-change")
     }
 
-    private func captureSelection(trigger: String) {
+    private func captureSelection(
+        trigger: String,
+        allowFallbackCopy: Bool = true,
+        modifierFlags: NSEvent.ModifierFlags? = nil
+    ) {
+        guard shouldCopyForCurrentModifierState(modifierFlags: modifierFlags) else { return }
+
         // Get the focused element to read the actual text
         var focusedElement: AnyObject?
         let systemWide = AXUIElementCreateSystemWide()
@@ -163,7 +191,9 @@ class SelectionObserver {
         )
 
         guard focusedElementResult == AXError.success, let focusedElement else {
-            attemptFallbackCopy(reason: "focused-element-read-failed/\(trigger)")
+            if allowFallbackCopy {
+                attemptFallbackCopy(reason: "focused-element-read-failed/\(trigger)")
+            }
             return
         }
         let focusedAXElement = focusedElement as! AXUIElement
@@ -176,17 +206,23 @@ class SelectionObserver {
         )
 
         guard selectedTextResult == AXError.success else {
-            attemptFallbackCopy(reason: "selected-text-read-failed/\(trigger)")
+            if allowFallbackCopy {
+                attemptFallbackCopy(reason: "selected-text-read-failed/\(trigger)")
+            }
             return
         }
 
         guard let text = selectedText as? String else {
-            attemptFallbackCopy(reason: "selected-text-non-string/\(trigger)")
+            if allowFallbackCopy {
+                attemptFallbackCopy(reason: "selected-text-non-string/\(trigger)")
+            }
             return
         }
 
         guard !text.isEmpty else {
-            attemptFallbackCopy(reason: "selected-text-empty/\(trigger)")
+            if allowFallbackCopy {
+                attemptFallbackCopy(reason: "selected-text-empty/\(trigger)")
+            }
             return
         }
 
@@ -258,6 +294,18 @@ class SelectionObserver {
         keyUp.flags = .maskCommand
         keyDown.post(tap: .cghidEventTap)
         keyUp.post(tap: .cghidEventTap)
+    }
+
+    private func shouldCopyForCurrentModifierState(modifierFlags: NSEvent.ModifierFlags?) -> Bool {
+        if !armCopyModeEnabled {
+            return true
+        }
+
+        let isArmed = Date().timeIntervalSince(lastControlArmedAt) <= controlArmWindowSeconds
+        if isArmed {
+            lastControlArmedAt = .distantPast
+        }
+        return isArmed
     }
 
     private func shouldUseFallback(for app: NSRunningApplication) -> Bool {
