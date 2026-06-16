@@ -22,18 +22,9 @@
 - 菜单栏权限检查、开机启动、退出控制
 - 可选 **开机自动启动**（macOS 13+）
 
-## Install (Homebrew)
+## Install
 
-```bash
-brew tap hindraxxx/tap
-brew install --cask hindraxxx/tap/select-to-copy
-```
-
-If you already have an existing app at `/Applications/SelectToCopy.app`, either remove it first or install to your user Applications folder:
-
-```bash
-brew install --cask hindraxxx/tap/select-to-copy --appdir="$HOME/Applications"
-```
+This fork is not published through Homebrew yet. Build from source or download a release from this repository after releases are configured.
 
 ## First Launch Setup
 
@@ -117,5 +108,6 @@ hdiutil create -volname "SelectToCopy" -srcfolder dist/dmg-root -ov -format UDZO
 
 ## Release
 
-- App releases: `https://github.com/hindraxxx/select-to-copy/releases`
-- Homebrew tap: `https://github.com/hindraxxx/homebrew-tap`
+This is a modified fork of `hindraxxx/select-to-copy`. Do not publish release links that point to the original upstream project unless you are intentionally directing users to the upstream build.
+
+Before publishing this fork, set the GitHub remote to your own fork/repository and keep this attribution section intact.
