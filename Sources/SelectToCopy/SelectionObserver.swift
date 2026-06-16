@@ -20,28 +20,6 @@ class SelectionObserver {
             UserDefaults.standard.set(armCopyModeEnabled, forKey: Self.armCopyModeDefaultsKey)
         }
     }
-    private let fallbackBundleIdentifiers: Set<String> = [
-        "net.whatsapp.WhatsApp",
-        "com.whatsapp.WhatsApp",
-        "com.whatsapp.desktop",
-        "ru.keepcoder.Telegram",
-        "com.tdesktop.Telegram",
-        "org.telegram.desktop",
-        "org.telegram.TelegramDesktop",
-        "com.hnc.Discord",
-        "com.tinyspeck.slackmacgap",
-        "com.openai.codex",
-        "dev.warp.Warp-Stable",
-        "dev.warp.Warp"
-    ]
-    private let fallbackNameKeywords: [String] = [
-        "whatsapp",
-        "telegram",
-        "discord",
-        "slack",
-        "codex",
-        "warp"
-    ]
     private var isPermissionAvailable: Bool {
         AXIsProcessTrusted()
     }
@@ -254,7 +232,6 @@ class SelectionObserver {
         guard let frontApp = NSWorkspace.shared.frontmostApplication else {
             return
         }
-        guard shouldUseFallback(for: frontApp) else { return }
         let bundleIdentifier = frontApp.bundleIdentifier ?? "unknown"
 
         let now = Date()
@@ -306,18 +283,6 @@ class SelectionObserver {
             lastControlArmedAt = .distantPast
         }
         return isArmed
-    }
-
-    private func shouldUseFallback(for app: NSRunningApplication) -> Bool {
-        if let bundleIdentifier = app.bundleIdentifier,
-           fallbackBundleIdentifiers.contains(bundleIdentifier) {
-            return true
-        }
-
-        let appName = app.localizedName?.lowercased() ?? ""
-        return fallbackNameKeywords.contains { keyword in
-            appName.contains(keyword)
-        }
     }
 
     private func log(_ message: String) {
